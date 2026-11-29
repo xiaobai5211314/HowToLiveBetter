@@ -5,7 +5,7 @@ on:
     branches:
       - main
   schedule:
-    - cron: '0 4 * * *' # 每天北京时间中午 12:00 自动检查原作者是否有新内容
+    - cron: '10 4 * * *' # 每天北京时间 12:10 自动检查原作者是否有新内容（与同服务器其他站点定时部署错峰）
   workflow_dispatch:
 
 permissions:
@@ -44,32 +44,60 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           python tools/sync_upstream.py || true
 
-      - name: 配置 SSH 密钥
+      - name: 配置 SSH 密钥 (带重试)
         run: |
           mkdir -p ~/.ssh
           echo "${{ secrets.SERVER_SSH_KEY }}" | tr -d '\r' > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p ${{ secrets.SERVER_PORT || 22 }} -H "${{ secrets.SERVER_HOST }}" >> ~/.ssh/known_hosts
+          ok=0
+          for i in 1 2 3; do
+            if ssh-keyscan -p ${{ secrets.SERVER_PORT || 22 }} -H "${{ secrets.SERVER_HOST }}" >> ~/.ssh/known_hosts; then
+              ok=1
+              break
+            fi
+            echo "ssh-keyscan 第 ${i}/3 次失败，10 秒后重试"
+            sleep 10
+          done
+          [ "$ok" = 1 ] || { echo "ssh-keyscan 三次重试均失败"; exit 1; }
 
-      - name: 同步文件至服务器
+      - name: 同步文件至服务器 (带重试)
         run: |
-          rsync -avzc --no-perms --no-owner --no-group \
-            -e "ssh -i ~/.ssh/deploy_key -p ${{ secrets.SERVER_PORT || 22 }} -o StrictHostKeyChecking=no" \
-            --exclude='.git*' \
-            --exclude='.user.ini' \
-            --exclude='*.log' \
-            --exclude='*.bak*' \
-            ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:/www/wwwroot/rensheng.21212121.xyz/
+          ok=0
+          for i in 1 2 3; do
+            if rsync -avzc --no-perms --no-owner --no-group \
+              -e "ssh -i ~/.ssh/deploy_key -p ${{ secrets.SERVER_PORT || 22 }} -o StrictHostKeyChecking=no" \
+              --exclude='.git*' \
+              --exclude='.user.ini' \
+              --exclude='*.log' \
+              --exclude='*.bak*' \
+              ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:/www/wwwroot/rensheng.21212121.xyz/; then
+              ok=1
+              break
+            fi
+            echo "rsync 第 ${i}/3 次失败，10 秒后重试"
+            sleep 10
+          done
+          [ "$ok" = 1 ] || { echo "rsync 三次重试均失败"; exit 1; }
 
-      - name: 修复服务器权限与重载 Nginx
+      - name: 修复服务器权限与重载 Nginx (带重试)
         run: |
-          ssh -i ~/.ssh/deploy_key -p ${{ secrets.SERVER_PORT || 22 }} -o StrictHostKeyChecking=no ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} << 'EOF'
-            set -e
-            cd /www/wwwroot/rensheng.21212121.xyz
-            if [ -f .user.ini ]; then chattr -i .user.ini 2>/dev/null || true; fi
-            chown -R www:www .
-            chmod -R 755 .
-            if [ -f .user.ini ]; then chattr +i .user.ini 2>/dev/null || true; fi
-            nginx -t && nginx -s reload
-            echo "高性价比人生指南 (rensheng.21212121.xyz) 自动部署完成！"
+          ok=0
+          for i in 1 2 3; do
+            if ssh -i ~/.ssh/deploy_key -p ${{ secrets.SERVER_PORT || 22 }} -o StrictHostKeyChecking=no ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} << 'EOF'
+              set -e
+              cd /www/wwwroot/rensheng.21212121.xyz
+              if [ -f .user.ini ]; then chattr -i .user.ini 2>/dev/null || true; fi
+              chown -R www:www .
+              chmod -R 755 .
+              if [ -f .user.ini ]; then chattr +i .user.ini 2>/dev/null || true; fi
+              nginx -t && nginx -s reload
+              echo "高性价比人生指南 (rensheng.21212121.xyz) 自动部署完成！"
           EOF
+            then
+              ok=1
+              break
+            fi
+            echo "ssh 第 ${i}/3 次失败，10 秒后重试"
+            sleep 10
+          done
+          [ "$ok" = 1 ] || { echo "ssh 三次重试均失败"; exit 1; }
