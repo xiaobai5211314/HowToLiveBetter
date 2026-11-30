@@ -42,7 +42,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          python tools/sync_upstream.py || true
+          python tools/sync_upstream.py || echo "SYNC_FAILED=1" >> "$GITHUB_ENV"
 
       - name: 配置 SSH 密钥 (带重试)
         run: |
@@ -101,3 +101,9 @@ jobs:
             sleep 10
           done
           [ "$ok" = 1 ] || { echo "ssh 三次重试均失败"; exit 1; }
+
+      - name: 上游同步失败告警 (同步失败时置红，不影响本次已部署内容)
+        if: env.SYNC_FAILED == '1'
+        run: |
+          echo "::error::上游同步失败：本次部署使用的是仓库现有内容，请查看「定时自动同步上游」步骤日志排查上游仓库问题"
+          exit 1
