@@ -124,10 +124,11 @@ def main():
 
     pre_untracked = list_untracked()
     try:
-        # 3. 检出上游最新内容与工具
+        # 3. 检出上游最新内容与工具，并重置暂存区避免工作区与 HEAD 一致时误判为有待提交改动
         print("[*] 正在检出上游最新的正文、文档、自查工具与更新数据...")
         quoted = " ".join(f'"{p}"' for p in SYNC_PATHS)
         run(f"git checkout upstream/main -- {quoted}")
+        run("git reset --mixed HEAD")
 
         # 4. 执行去广告、修配置与 Claude Code UI 重塑
         patch_and_restyle()
@@ -153,15 +154,20 @@ def main():
 
     if status or ahead != "0":
         if status:
-            print("[*] 发现变动文件，正在提交至本地 Git...")
             run("git add .")
-            run('git commit -m "feat: sync latest upstream content with Claude Code theme and no-ad patch"')
-        print("[*] 正在推送至 GitHub 仓库 (origin main)...")
-        run("git push origin main")
-        print("=" * 60)
-        print("推送成功！GitHub Actions 已自动触发并将最新内容部署至服务器：")
-        print("站点地址: https://rensheng.21212121.xyz")
-        print("=" * 60)
+            if run("git diff --cached --quiet", check=False).returncode != 0:
+                print("[*] 发现变动文件，正在提交至本地 Git...")
+                run('git commit -m "feat: sync latest upstream content with Claude Code theme and no-ad patch"')
+                ahead = run("git rev-list origin/main..HEAD --count").stdout.strip()
+        if ahead != "0":
+            print("[*] 正在推送至 GitHub 仓库 (origin main)...")
+            run("git push origin main")
+            print("=" * 60)
+            print("推送成功！GitHub Actions 已自动触发并将最新内容部署至服务器：")
+            print("站点地址: https://rensheng.21212121.xyz")
+            print("=" * 60)
+        else:
+            print("[✓] 没有文件需要推送，云端已是最新状态。")
     else:
         print("[✓] 没有文件需要推送，云端已是最新状态。")
 
