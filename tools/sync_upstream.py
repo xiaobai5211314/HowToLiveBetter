@@ -10,11 +10,10 @@
 4. 自动执行 restyle_site.py (应用 Claude Code 官方暖羊皮纸 + 陶土橙 + 衬线排版 UI 主题)
 5. 重新计算全书字数、条目与性价比统计数据 (sync-stats)
 6. 提交并推送至 origin (xiaobai5211314/HowToLiveBetter)
-7. 任一步骤失败时自动回滚工作区，避免把未脱敏的原始上游文件同步到服务器
+7. 仅在干净的 main 分支同步，补丁或校验失败时恢复同步范围内的受管文件
 """
 
 import os
-import shutil
 import subprocess
 import sys
 
@@ -53,23 +52,6 @@ def run(cmd, check=True):
     if check and res.returncode != 0:
         raise RuntimeError(f"命令执行失败 (exit {res.returncode}): {cmd}")
     return res
-
-
-def list_untracked():
-    res = run("git ls-files --others --exclude-standard", check=False)
-    return {line.strip() for line in res.stdout.splitlines() if line.strip()}
-
-
-def rollback(pre_untracked):
-    print("[!] 检测到同步或补丁失败，正在回滚工作区至当前 HEAD...", file=sys.stderr)
-    run("git reset --mixed HEAD", check=False)
-    run("git checkout HEAD -- .", check=False)
-    for rel in sorted(list_untracked() - pre_untracked, reverse=True):
-        target = os.path.join(BASE_DIR, rel)
-        if os.path.isdir(target):
-            shutil.rmtree(target, ignore_errors=True)
-        elif os.path.exists(target):
-            os.remove(target)
 
 
 def patch_and_restyle():
@@ -112,6 +94,12 @@ def main():
     print("   《高性价比人生指南》上游开源仓库同步与自动更新工具")
     print("=" * 60)
 
+    # 在检出上游之前保护本地的暂存区、工作树和未跟踪文件。
+    if run("git status --porcelain --untracked-files=all").stdout.strip():
+        raise SystemExit("当前仓库存在本地修改，请在干净工作树中同步。")
+    if run("git branch --show-current").stdout.strip() != "main":
+        raise SystemExit("同步仅在 main 分支执行。")
+
     # 1. 检查 remote
     remotes = run("git remote -v").stdout
     if "upstream" not in remotes:
@@ -122,13 +110,10 @@ def main():
     print("[*] 正在从 upstream 获取最新变更...")
     run("git fetch upstream")
 
-    pre_untracked = list_untracked()
+    # 保留检出时的索引以便在失败时一并恢复上游新增文件。
+    quoted = " ".join(f'"{p}"' for p in SYNC_PATHS)
+    run(f"git checkout upstream/main -- {quoted}")
     try:
-        # 3. 检出上游最新内容与工具，并重置暂存区避免工作区与 HEAD 一致时误判为有待提交改动
-        print("[*] 正在检出上游最新的正文、文档、自查工具与更新数据...")
-        quoted = " ".join(f'"{p}"' for p in SYNC_PATHS)
-        run(f"git checkout upstream/main -- {quoted}")
-        run("git reset --mixed HEAD")
 
         # 4. 执行去广告、修配置与 Claude Code UI 重塑
         patch_and_restyle()
@@ -141,7 +126,7 @@ def main():
         run(stats_cmd)
     except Exception as exc:
         print(f"[!] 同步失败: {exc}", file=sys.stderr)
-        rollback(pre_untracked)
+        run(f"git restore --source=HEAD --staged --worktree -- {quoted}")
         sys.exit(1)
 
     # 6. 检查本地是否有待提交或推送文件
@@ -149,12 +134,13 @@ def main():
     ahead = run("git rev-list origin/main..HEAD --count").stdout.strip()
 
     if no_push:
+        run(f"git restore --staged -- {quoted}")
         print("[*] 已指定 --no-push，保留本地改动供检查，跳过提交与推送。")
         return
 
     if status or ahead != "0":
         if status:
-            run("git add .")
+            run(f"git add -A -- {quoted}")
             if run("git diff --cached --quiet", check=False).returncode != 0:
                 print("[*] 发现变动文件，正在提交至本地 Git...")
                 run('git commit -m "feat: sync latest upstream content with Claude Code theme and no-ad patch"')
@@ -163,7 +149,7 @@ def main():
             print("[*] 正在推送至 GitHub 仓库 (origin main)...")
             run("git push origin main")
             print("=" * 60)
-            print("推送成功！GitHub Actions 已自动触发并将最新内容部署至服务器：")
+            print("同步提交已推送，部署结果请查看 GitHub Actions。")
             print("站点地址: https://rensheng.21212121.xyz")
             print("=" * 60)
         else:
