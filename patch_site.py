@@ -6,7 +6,7 @@
 4) 导航栏与侧栏增加指向《人情世故指南》的双向友链。
 每个替换都断言命中次数，全部通过才落盘。用法：python patch_site.py <站点根目录>
 """
-import sys, os
+import sys, os, re
 
 root = sys.argv[1] if len(sys.argv) > 1 else '.'
 FORK = 'https://github.com/xiaobai5211314/HowToLiveBetter'
@@ -100,13 +100,19 @@ if '.special-link' not in s:
             '.special-link:hover{background:var(--bg-mute);color:var(--brand-2);text-decoration:none}\n'
             '@media (max-width:640px){.special-link{display:none}}')
 
+if 'class="special-link"' not in s:
     s = rep(s,
             '    <div class="nav-r">\n      <a class="icon-btn" href="README.md"',
             '    <div class="nav-r">\n      <a class="special-link" href="https://renqing.21212121.xyz/" target="_blank" rel="noopener" title="访问《人情世故指南》">人情世故 ↗</a>\n      <a class="icon-btn" href="README.md"')
 
-    s = rep(s,
-            '    <p>正文与标签来自仓库 <a href="%s/tree/main/book">book/</a> 下的 34 个文件，改正文即改这里。</p>\n  </div>' % FORK,
-            '    <p>正文与标签来自仓库 <a href="%s/tree/main/book">book/</a> 下的 34 个文件，改正文即改这里。</p>\n    <p style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--divider)">🤝 <b>友链：</b><a href="https://renqing.21212121.xyz/" target="_blank" rel="noopener">人情世故指南 ↗</a></p>\n  </div>' % FORK)
+friend_link_html = '<p style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--divider)">🤝 <b>友链：</b><a href="https://renqing.21212121.xyz/" target="_blank" rel="noopener">人情世故指南 ↗</a></p>'
+if friend_link_html not in s:
+    s, n = re.subn(
+        r'(    <p>正文与标签来自仓库 <a href="' + re.escape(FORK) + r'/tree/main/book">book/</a> 下的 \d+ 个文件，改正文即改这里。</p>\n)(  </div>)',
+        r'\1    ' + friend_link_html + r'\n\2',
+        s,
+    )
+    assert n == 1, 'expected 1 sidebar book count paragraph, found %d' % n
 
 assert 'mcyyy' not in s and 'gtag' not in s and 'googletagmanager' not in s
 assert 'eternity4719.github.io' not in s and 'tip-mask' not in s and 'reportSearch' not in s
