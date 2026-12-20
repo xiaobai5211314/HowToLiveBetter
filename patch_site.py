@@ -66,6 +66,9 @@ s = cut(s, '<div id="tip-mask" hidden>',
 s = cut(s, '/* ---------- 赞赏码弹窗 ---------- */',
         "document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !TIP.hidden){ ev.stopPropagation(); tipClose(); } }, true);\n")
 
+s = s.replace('if (!DM.mask.hidden || !TIP.hidden) return;', 'if (!DM.mask.hidden) return;')
+assert 'TIP.hidden' not in s, '快捷键仍引用赞赏弹窗'
+
 # 6) GA 的 track/reportSearch 函数及搜索上报调用
 s = cut(s, '// 离线单文件会把 GA 片段整段剥掉',
         "  track('search', { search_term: q, results: Number(document.getElementById('cnt').textContent) || 0 });\n}\n")
@@ -87,9 +90,13 @@ s = rep(s, 'https://eternity4719.github.io/HowToLiveBetter', SITE, expect=9)
 s = rep(s, ORIG, FORK, expect=15)
 
 # 9) 页脚：CC BY 4.0 要求保留原作署名与原文链接
-s = rep(s,
-        '正文按 <a href="https://creativecommons.org/licenses/by/4.0/deed.zh-hans">CC BY 4.0</a> 发布，转载改编请署名并附原文链接。',
-        '正文原作《高性价比人生指南》（原作者 <a href="%s">eternity4719</a>），按 <a href="https://creativecommons.org/licenses/by/4.0/deed.zh-hans">CC BY 4.0</a> 授权；本站在原作基础上删改。' % ORIG)
+license_link = '<a href="https://creativecommons.org/licenses/by/4.0/deed.zh-hans">CC BY 4.0</a>'
+credit = f'正文原作《高性价比人生指南》（作者 <a href="{ORIG}">刘宇航</a>），按 {license_link} 授权；本站在原作基础上删改。'
+# 上游的两种署名格式都保留原作者、原文链接和改编说明。
+original = f'正文按 {license_link} 发布，转载改编请署名'
+if original in s:
+    s = s.replace('转载改编请署名（「高性价比人生指南」，作者刘宇航）并附原文链接。', '转载改编请署名并附原文链接。')
+s = rep(s, original + '并附原文链接。', credit)
 
 # 10) 友链：导航栏与侧栏互指《人情世故指南》
 if '.special-link' not in s:
